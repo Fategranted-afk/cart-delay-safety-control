@@ -18,8 +18,8 @@ Distinct Companion to Paper I (`colab_jmb_autonomous_flagship_master.py`):
   Literature-Motivated Phenotypic Stress-Test Regimes.
 
 Architecture & CLI Modes:
-- `--verify-only`              : Runs 12 non-tautological mathematical & numerical
-                                 unit tests (pure Python or NumPy, < 3s).
+- `--verify-only`              : Runs 15 non-tautological mathematical & numerical
+                                 unit tests (pure Python or NumPy, < 8s).
 - `--numpy-scientific`         : Executes full genuine vectorized NumPy pipeline
   `[--export-json PATH]`         (zero mock constants, real LHS cohorts, real
                                  24D BOED & 3-stage ABC-SMC) in ~15-30s on CPU.
@@ -3001,7 +3001,558 @@ def run_g4_continuous_refinement_loop(cfg, hjb_out, p_dict=P_NOM_PAPER2, vram_ct
 
 
 # ==============================================================================
-# 5. 12 NON-TAUTOLOGICAL UNIT TESTS (VERIFY-ONLY GATE)
+# 4B. EQUILIBRIUM PERTURBATION (TABLE 8B / FIG 7) & V8 / 180-DAY BENCHMARKS (TABLE 11)
+# ==============================================================================
+def _solve_rc_exact_eq(T, K_R, u_eff, p):
+    """Exact steady-state (R*, C*) of dR=0, dC=0 at given T >= 0, I = 0, u_eff >= 0."""
+    inv_KR = 0.0 if math.isinf(K_R) else (p["mu_r"] / K_R)
+    b0 = p["omega"] * T + p["d_c"]
+    C_r0 = (-b0 + math.sqrt(b0 * b0 + 4.0 * p["theta"] * max(0.0, u_eff))) / (2.0 * p["theta"])
+
+    def _c_from_r(R):
+        pRT2 = phi_RT2(T, R, p)
+        sat = pRT2 / (pRT2 + p["alpha_r"])
+        return (p["mu_r"] * sat - p["d_r"] - inv_KR * R) / p["rho"]
+
+    def _h_val(R):
+        c = _c_from_r(R)
+        if c < 0.0:
+            return None
+        return (p["rho"] * R - b0) * c - p["theta"] * c * c + u_eff
+
+    r_max = min(K_R * 0.85, 35000.0)
+    roots_R = []
+    prev_R, prev_H = None, None
+    n_scan = 160
+    for j in range(1, n_scan + 1):
+        Rv = r_max * (j / float(n_scan)) ** 1.5
+        Hv = _h_val(Rv)
+        if Hv is not None and prev_H is not None and prev_H * Hv <= 0.0:
+            lo, hi, h_lo = prev_R, Rv, prev_H
+            for _ in range(48):
+                mid = 0.5 * (lo + hi)
+                hm = _h_val(mid)
+                if hm is None or h_lo * hm <= 0.0:
+                    hi = mid
+                else:
+                    lo, h_lo = mid, hm
+            rm = 0.5 * (lo + hi)
+            roots_R.append((rm, _c_from_r(rm)))
+        prev_R, prev_H = Rv, Hv
+
+    if roots_R:
+        return roots_R[-1][0], roots_R[-1][1]
+    return 0.0, C_r0
+
+
+def _g_slow_eq(T, K_R, u_eff, p):
+    R, C = _solve_rc_exact_eq(T, K_R, u_eff, p)
+    gv = p["mu_t"] * (1.0 - (T + R) / p["K"]) - phi_CAR(T, C, p)
+    return gv, R, C
+
+
+def _find_tumour_equilibria_eq(K_R, u_eff, p, n_T=200):
+    """Sorted positive tumour equilibria (T*, R*, C*, stable) at (K_R, u_eff)."""
+    roots = []
+    prev_T = 2.0
+    prev_g, _, _ = _g_slow_eq(prev_T, K_R, u_eff, p)
+    for k in range(1, n_T + 1):
+        Tv = 2.0 + (p["K"] - 12.0) * k / float(n_T)
+        gv, _, _ = _g_slow_eq(Tv, K_R, u_eff, p)
+        if prev_g * gv <= 0.0:
+            lo, hi, glo = prev_T, Tv, prev_g
+            for _ in range(48):
+                mid = 0.5 * (lo + hi)
+                gm, _, _ = _g_slow_eq(mid, K_R, u_eff, p)
+                if glo * gm <= 0.0:
+                    hi = mid
+                else:
+                    lo, glo = mid, gm
+            tm = 0.5 * (lo + hi)
+            _, Rm, Cm = _g_slow_eq(tm, K_R, u_eff, p)
+            gp, _, _ = _g_slow_eq(tm + 0.05, K_R, u_eff, p)
+            gm2, _, _ = _g_slow_eq(max(0.5, tm - 0.05), K_R, u_eff, p)
+            slope = (gp - gm2) / (tm + 0.05 - max(0.5, tm - 0.05))
+            roots.append({"T": tm, "R": Rm, "C": Cm, "stable": bool(slope < 0.0), "slope": slope})
+        prev_T, prev_g = Tv, gv
+    return roots
+
+
+def _find_upper_sn_threshold_eq(K_R, p):
+    """Exact upper saddle-node annihilation threshold u_eff^SN where max_T g_slow(T, K_R, u_eff) = 0."""
+    gr = (math.sqrt(5.0) - 1.0) / 2.0
+
+    def _max_g(u_val):
+        best_g, best_T = -1.0e9, 2500.0
+        for k in range(90):
+            Tv = 100.0 + (p["K"] - 250.0) * k / 89.0
+            gv, _, _ = _g_slow_eq(Tv, K_R, u_val, p)
+            if gv > best_g:
+                best_g, best_T = gv, Tv
+        a, b = max(50.0, best_T - 80.0), min(p["K"] - 50.0, best_T + 80.0)
+        for _ in range(18):
+            c1, c2 = b - gr * (b - a), a + gr * (b - a)
+            if _g_slow_eq(c1, K_R, u_val, p)[0] < _g_slow_eq(c2, K_R, u_val, p)[0]:
+                a = c1
+            else:
+                b = c2
+        tm = 0.5 * (a + b)
+        return _g_slow_eq(tm, K_R, u_val, p)[0], tm
+
+    lo, hi = 0.0, 450.0
+    for u_probe in (80.0, 50.0, 20.0, 0.0):
+        mg, _ = _max_g(u_probe)
+        if mg > 0.0:
+            lo = u_probe
+            break
+    else:
+        return 0.0, 0.0, 0.0
+
+    for _ in range(38):
+        mid = 0.5 * (lo + hi)
+        if _max_g(mid)[0] > 0.0:
+            lo = mid
+        else:
+            hi = mid
+    u_sn = 0.5 * (lo + hi)
+    _, T_sn = _max_g(u_sn)
+    _, _, C_sn = _g_slow_eq(T_sn, K_R, u_sn, p)
+    return u_sn, T_sn, C_sn
+
+
+def _find_lower_isola_onset_eq(K_R, p):
+    """For pre-fold K_R > K_R^fold, find lower saddle-node birth threshold u_SN^-."""
+    def _max_g(u_val):
+        return max(_g_slow_eq(200.0 + 5000.0 * k / 150.0, K_R, u_val, p)[0] for k in range(151))
+
+    if _max_g(0.0) >= 0.0:
+        return 0.0
+    lo, hi = 0.0, 60.0
+    for _ in range(36):
+        mid = 0.5 * (lo + hi)
+        if _max_g(mid) > 0.0:
+            hi = mid
+        else:
+            lo = mid
+    return 0.5 * (lo + hi)
+
+
+def _find_stromal_transcritical_u0_eq(p):
+    """Exact transcritical threshold u_trans^0 at T*=0, I*=0 where R*(u) reaches 0."""
+    s0 = (p["delta_C"] ** 2) / (p["delta_C"] ** 2 + p["alpha_r"])
+    C_crit = (p["mu_r"] * s0 - p["d_r"]) / p["rho"]
+    u_analytic = p["d_c"] * C_crit + p["theta"] * (C_crit ** 2)
+    return u_analytic, C_crit
+
+
+def compute_equilibrium_perturbation_summary(p_dict=P_NOM_PAPER2, include_curves=True):
+    """
+    Table 8B & Figure 7: Exact equilibrium perturbation, stromal extinction u_trans^0,
+    K_R-invariant saddle-node annihilation u_eff^SN, +/-15% kinetic sensitivity, and
+    post-fold saddle state-perturbation restoration.
+    """
+    p_nom = dict(p_dict)
+    u_trans0, C_crit0 = _find_stromal_transcritical_u0_eq(p_nom)
+    u_sn_by_kr = {}
+    t_sn_by_kr = {}
+    c_sn_by_kr = {}
+    for kr_val in (9000.0, 13000.0, 25000.0):
+        u_sn, t_sn, c_sn = _find_upper_sn_threshold_eq(kr_val, p_nom)
+        key = str(int(kr_val))
+        u_sn_by_kr[key] = round(u_sn, 4)
+        t_sn_by_kr[key] = round(t_sn, 2)
+        c_sn_by_kr[key] = round(c_sn, 2)
+
+    u_sn_13k = u_sn_by_kr["13000"]
+    T_sn_13k = t_sn_by_kr["13000"]
+    C_sn_13k = c_sn_by_kr["13000"]
+    u_isola_lo_25k = _find_lower_isola_onset_eq(25000.0, p_nom)
+
+    tau = p_nom["tau"]
+    Cs = p_nom["C_safe"]
+    a_q = tau * p_nom["theta"]
+    b_q = 1.0 + tau * p_nom["d_c"]
+    C_bar = (-b_q + math.sqrt(b_q * b_q + 4.0 * a_q * Cs)) / (2.0 * a_q)
+    u_bar = p_nom["d_c"] * C_bar + p_nom["theta"] * C_bar * C_bar
+    A_bar = 0.5 * tau * u_bar
+    M_comm_clamp = C_bar + 2.0 * A_bar
+
+    p_13k = dict(p_nom, K_R=13000.0)
+    rts_nom0 = _find_tumour_equilibria_eq(13000.0, 0.0, p_13k)
+    T_sad_nom0 = rts_nom0[0]["T"] if rts_nom0 else 0.0
+    T_rel_nom0 = rts_nom0[-1]["T"] if rts_nom0 else 0.0
+    R_cure_nom0, C_cure_nom0 = _solve_rc_exact_eq(0.0, 13000.0, 0.0, p_13k)
+
+    invariants = {
+        "u_trans0": round(u_trans0, 4),
+        "C_crit0": round(C_crit0, 4),
+        "u_bar": round(u_bar, 4),
+        "C_bar": round(C_bar, 2),
+        "M_comm_clamp": round(M_comm_clamp, 2),
+        "u_sn_by_kr": u_sn_by_kr,
+        "u_sn_13k": u_sn_13k,
+        "T_sn_13k": T_sn_13k,
+        "C_sn_13k": C_sn_13k,
+        "u_isola_lo_25k": round(u_isola_lo_25k, 4),
+        "u_sn_25k": u_sn_by_kr["25000"],
+        "T_sad_13k_0": round(T_sad_nom0, 2),
+        "T_rel_13k_0": round(T_rel_nom0, 2),
+        "R_cure_13k_0": round(R_cure_nom0, 2),
+        "C_cure_13k_0": round(C_cure_nom0, 2),
+    }
+    if not include_curves:
+        return {
+            "invariants": invariants,
+            "branches_by_KR": {},
+            "remission_curve": [],
+            "pert_table": [],
+            "param_curves": {},
+            "phase_trajs": {},
+        }
+
+    u_grid = [round(4.0 * i, 2) for i in range(43)]  # 0 to 168 step 4
+    for extra in [u_isola_lo_25k + d for d in (-0.8, 0.1, 0.8, 2.0)] + [u_sn_13k + d for d in (-3.0, -1.0, -0.2, -0.02)]:
+        if 0.0 <= extra <= 172.0:
+            u_grid.append(round(extra, 4))
+    u_grid = sorted(set(u_grid))
+
+    branches_by_KR = {}
+    for kr_lbl, kr_val in (("9000", 9000.0), ("13000", 13000.0), ("15053", 15052.64), ("25000", 25000.0)):
+        sad_pts, rel_pts = [], []
+        for uv in u_grid:
+            for rt in _find_tumour_equilibria_eq(kr_val, uv, p_nom, n_T=160):
+                pt = [round(uv, 4), round(rt["T"], 2), round(rt["R"], 2), round(rt["C"], 2)]
+                (rel_pts if rt["stable"] else sad_pts).append(pt)
+        branches_by_KR[kr_lbl] = {"saddle": sad_pts, "relapse": rel_pts}
+
+    remission_curve = []
+    for i in range(86):
+        u_req = 4.0 * i
+        R_op, C_op = _solve_rc_exact_eq(0.0, 25000.0, u_req, p_nom)
+        A_op = 0.5 * tau * (u_req + p_nom["rho"] * R_op * C_op)
+        M_op = C_op + 2.0 * A_op
+        u_cl = min(u_req, u_bar)
+        R_cl, C_cl = _solve_rc_exact_eq(0.0, 25000.0, u_cl, p_nom)
+        A_cl = 0.5 * tau * (u_cl + p_nom["rho"] * R_cl * C_cl)
+        M_cl = C_cl + 2.0 * A_cl
+        remission_curve.append({
+            "u_req": u_req,
+            "R_open": round(R_op, 2),
+            "C_open": round(C_op, 2),
+            "M_open": round(M_op, 2),
+            "C_pipe": round(C_cl, 2),
+            "M_pipe": round(M_cl, 2),
+        })
+
+    pert_specs = [
+        ("mu_t", "Tumour growth mu_t"),
+        ("delta_C", "CAR-T avidity delta_C"),
+        ("omega", "Target exhaustion omega"),
+        ("theta", "CAR-T fratricide theta"),
+        ("d_c", "Effector clearance d_c"),
+        ("K_R", "Stromal ceiling K_R"),
+    ]
+    pert_table = []
+    param_curves = {}
+    for key, label in pert_specs:
+        row = {"param": key, "label": label, "base_val": p_13k[key]}
+        for tag, mult in (("minus15", 0.85), ("plus15", 1.15)):
+            pp = dict(p_13k)
+            pp[key] = p_13k[key] * mult
+            rts = _find_tumour_equilibria_eq(pp["K_R"], 0.0, pp, n_T=160)
+            t_sad = rts[0]["T"] if rts else 0.0
+            t_rel = rts[-1]["T"] if rts else 0.0
+            _, c_cure = _solve_rc_exact_eq(0.0, pp["K_R"], 0.0, pp)
+            u_sn, t_sn, _ = _find_upper_sn_threshold_eq(pp["K_R"], pp)
+            u_tr, _ = _find_stromal_transcritical_u0_eq(pp)
+            row[f"T_sad_{tag}"] = round(t_sad, 2)
+            row[f"T_rel_{tag}"] = round(t_rel, 2)
+            row[f"C_cure_{tag}"] = round(c_cure, 2)
+            row[f"u_SN_{tag}"] = round(u_sn, 2)
+            row[f"u_trans_{tag}"] = round(u_tr, 2)
+            if key in ("mu_t", "delta_C", "omega"):
+                s_pts, r_pts = [], []
+                u_max_scan = int(math.ceil(u_sn)) + 6
+                for ui in range(0, u_max_scan + 1, 6):
+                    for item in _find_tumour_equilibria_eq(pp["K_R"], float(ui), pp, n_T=150):
+                        (r_pts if item["stable"] else s_pts).append([ui, round(item["T"], 2)])
+                param_curves[f"{key}_{tag}"] = {"u_SN": round(u_sn, 2), "T_SN": round(t_sn, 2), "saddle": s_pts, "relapse": r_pts}
+        pert_table.append(row)
+
+    init_perturbations = [
+        (1850.0, 380.0),
+        (2250.0, 440.0),
+        (2520.0, 460.0),
+        (2950.0, 350.0),
+        (3600.0, 320.0),
+        (4300.0, 280.0),
+    ]
+    phase_trajs = {"open": [], "closed": []}
+    dt_p = 0.25
+    for T0, C0 in init_perturbations:
+        a_init = 0.5 * tau * p_13k["rho"] * 380.0 * C0
+        z_init = [T0, 0.0, 380.0, a_init, a_init, C0]
+
+        z_o = list(z_init)
+        tr_o = [[round(z_o[0], 1), round(z_o[5], 1)]]
+        for step in range(1, int(180.0 / dt_p) + 1):
+            z_o = rk4_step(lambda tv, st: rhs_erlang_controlled(tv, st, p=p_13k, u_ctrl=0.0, u_B_ctrl=0.0), z_o, dt_p, step * dt_p)
+            if step % 4 == 0 or step <= 24:
+                tr_o.append([round(z_o[0], 1), round(z_o[5], 1)])
+        phase_trajs["open"].append({"T0": T0, "C0": C0, "T_end": round(z_o[0], 2), "pts": tr_o})
+
+        z_c = list(z_init)
+        tr_c = [[round(z_c[0], 1), round(z_c[5], 1)]]
+        m_max = z_c[5] + z_c[3] + z_c[4]
+        for step in range(1, int(180.0 / dt_p) + 1):
+            def _cl_rhs(tv, st):
+                Tv = max(0.0, st[0])
+                uA_req = 35.0 + 300.0 * Tv / (Tv + 400.0)
+                uB_req = 850.0 * Tv / (Tv + 350.0)
+                met = pipe_hocbf_exact_2d(st, u_nom_A=uA_req, u_nom_B=uB_req, p=p_13k)
+                return rhs_erlang_controlled(tv, st, p=p_13k, u_ctrl=met["u_A"], u_B_ctrl=met["u_B"])
+            z_c = rk4_step(_cl_rhs, z_c, dt_p, step * dt_p)
+            m_max = max(m_max, z_c[5] + z_c[3] + z_c[4])
+            if step % 4 == 0 or step <= 24:
+                tr_c.append([round(z_c[0], 1), round(z_c[5], 1)])
+        phase_trajs["closed"].append({"T0": T0, "C0": C0, "T_end": round(z_c[0], 4), "M_max": round(m_max, 2), "pts": tr_c})
+
+    return {
+        "invariants": invariants,
+        "branches_by_KR": branches_by_KR,
+        "remission_curve": remission_curve,
+        "pert_table": pert_table,
+        "param_curves": param_curves,
+        "phase_trajs": phase_trajs,
+    }
+
+
+def _rk4_step_nonneg(rhs_fn, y, t, dt):
+    k1 = rhs_fn(t, y)
+    y2 = [y[i] + 0.5 * dt * k1[i] for i in range(len(y))]
+    k2 = rhs_fn(t + 0.5 * dt, y2)
+    y3 = [y[i] + 0.5 * dt * k2[i] for i in range(len(y))]
+    k3 = rhs_fn(t + 0.5 * dt, y3)
+    y4 = [y[i] + dt * k3[i] for i in range(len(y))]
+    k4 = rhs_fn(t + dt, y4)
+    return [max(0.0, y[i] + (dt / 6.0) * (k1[i] + 2.0 * k2[i] + 2.0 * k3[i] + k4[i])) for i in range(len(y))]
+
+
+def _pipe_filter_scalar(C_val, A1_val, A2_val, f_comm, u_nom, C_safe, d_c, theta_d=0.0, alpha_p=0.80):
+    M_comm = A1_val + A2_val + C_val
+    lam_dec = d_c + theta_d * C_safe
+    delta_sm = 1.0e-4
+    phi_sm = 0.5 * (f_comm + math.sqrt(f_comm * f_comm + delta_sm * delta_sm))
+    h_comp = C_safe - M_comm - phi_sm / lam_dec
+    b_rhs = alpha_p * h_comp - f_comm
+    return max(0.0, min(u_nom, b_rhs)), M_comm
+
+
+def compute_kp98_v8_benchmark():
+    """V8 Kirschner & Panetta (1998) exact threshold, 2D precursor CARE residual, & Erlang-2 [0,90] d control."""
+    r2, b, a, g2 = 0.18, 1.0e-9, 1.0, 1.0e5
+    mu2, p1_kp, g1 = 0.03, 0.1245, 2.0e7
+    p2_il, g3, mu3 = 5.0, 1.0e3, 10.0
+    c_ant = 0.0005
+
+    s1_exact = r2 * mu2 * g2 / a
+    lo, hi = 100.0, 1000.0
+    for _ in range(52):
+        mid = 0.5 * (lo + hi)
+        if (r2 - a * (mid / mu2) / g2) > 0.0:
+            lo = mid
+        else:
+            hi = mid
+    s1_num = 0.5 * (lo + hi)
+
+    r_tau1 = 0.4
+    K_nk = [0.0, 0.0]
+    P_kp = [[0.0, 0.0], [0.0, 0.0]]
+    for _ in range(18):
+        a11, a12 = -r_tau1 - K_nk[0], -K_nk[1]
+        a21, a22 = r_tau1, -mu2
+        q11, q12, q22 = 1.0 + K_nk[0] ** 2, K_nk[0] * K_nk[1], 1.0 + K_nk[1] ** 2
+        M_ly = [
+            [2.0 * a11, 2.0 * a21, 0.0, -q11],
+            [a12, a11 + a22, a21, -q12],
+            [0.0, 2.0 * a12, 2.0 * a22, -q22],
+        ]
+        for col in range(3):
+            piv = max(range(col, 3), key=lambda r: abs(M_ly[r][col]))
+            M_ly[col], M_ly[piv] = M_ly[piv], M_ly[col]
+            dv = M_ly[col][col]
+            for j in range(col, 4):
+                M_ly[col][j] /= dv
+            for r in range(3):
+                if r != col:
+                    fc = M_ly[r][col]
+                    for j in range(col, 4):
+                        M_ly[r][j] -= fc * M_ly[col][j]
+        P_kp = [[M_ly[0][3], M_ly[1][3]], [M_ly[1][3], M_ly[2][3]]]
+        K_nk = [P_kp[0][0], P_kp[0][1]]
+
+    r11 = -2.0 * r_tau1 * P_kp[0][0] + 2.0 * r_tau1 * P_kp[0][1] - P_kp[0][0] ** 2 + 1.0
+    r12 = -r_tau1 * P_kp[0][1] + r_tau1 * P_kp[1][1] - mu2 * P_kp[0][1] - P_kp[0][0] * P_kp[0][1]
+    r22 = -2.0 * mu2 * P_kp[1][1] - P_kp[0][1] ** 2 + 1.0
+    care_res = math.sqrt(r11 * r11 + 2.0 * r12 * r12 + r22 * r22)
+
+    E_safe_kp, r_t_kp, dt = 40000.0, 2.0 / 2.5, 0.02
+
+    def _run_kp98(mode):
+        y = [5.0e4, 0.0, 0.0, 8.0e3, 10.0]
+        E_max, M_max = y[3], y[1] + y[2] + y[3]
+        for s in range(int(90.0 / dt)):
+            Tv, A1, A2, Ev, IL = y
+            f_comm = c_ant * Tv + p1_kp * Ev * IL / (g1 + IL) - mu2 * Ev
+            if mode == "delay_blind":
+                u_act = 12000.0 if (E_safe_kp - Ev) > 0.0 else 0.0
+            else:
+                u_act, _ = _pipe_filter_scalar(Ev, A1, A2, f_comm, 12000.0, E_safe_kp, mu2)
+
+            def _rhs_kp(_t, st):
+                Ts, a1s, a2s, Es, ILs = st
+                rec_s = c_ant * Ts + p1_kp * Es * ILs / (g1 + ILs)
+                return [
+                    r2 * Ts * (1.0 - b * Ts) - a * Es * Ts / (g2 + Ts),
+                    u_act + rec_s - r_t_kp * a1s,
+                    r_t_kp * (a1s - a2s),
+                    r_t_kp * a2s - mu2 * Es,
+                    p2_il * Es * Ts / (g3 + Ts) - mu3 * ILs,
+                ]
+
+            y = _rk4_step_nonneg(_rhs_kp, y, s * dt, dt)
+            E_max = max(E_max, y[3])
+            M_max = max(M_max, y[1] + y[2] + y[3])
+        return {"E_max": round(E_max, 2), "M_comm_max": round(M_max, 2), "T_final": round(y[0], 6)}
+
+    return {
+        "s1_exact": s1_exact,
+        "s1_num": s1_num,
+        "care_res": care_res,
+        "E_safe": E_safe_kp,
+        "delay_blind": _run_kp98("delay_blind"),
+        "pipe_hocbf": _run_kp98("pipe_hocbf"),
+    }
+
+
+def compute_cross_model_180d_benchmarks(p_dict=P_NOM_PAPER2):
+    """Table 11: V8 Kirschner-Panetta (1998) + 5-Model [0, 180] d Head-to-Head Safety & Relapse Benchmarks."""
+    p = dict(p_dict)
+    K_rve, C_safe = p["K"], p["C_safe"]
+    dt, r_t = 0.02, 2.0 / p["tau"]
+    n_steps = int(180.0 / dt)
+    T0, C0 = 2650.0, 600.0
+
+    def _eval_180d(init_extra, derivs_fn, d_c_eff, theta_eff=0.0):
+        out = {}
+        for mode in ("delay_blind", "pipe_hocbf", "pulse45_cutoff"):
+            y = [T0, 0.0, 0.0, C0] + list(init_extra)
+            C_max = y[3]
+            for s in range(n_steps):
+                t = s * dt
+                Tv, A1, A2, Cv = y[0], y[1], y[2], y[3]
+                _, g_rec, loss_C, _ = derivs_fn(Tv, Cv, y[4:])
+                f_comm = g_rec - loss_C
+                if mode == "pulse45_cutoff":
+                    in_pulse = (0.0 <= t < 3.0) or (14.0 <= t < 17.0) or (28.0 <= t < 31.0)
+                    u_req = 900.0 if (t <= 45.0 and in_pulse) else 0.0
+                    u_act, _ = _pipe_filter_scalar(Cv, A1, A2, f_comm, u_req, C_safe, d_c_eff, theta_eff)
+                elif mode == "delay_blind":
+                    u_req = 1050.0 if Tv > 0.5 else 40.0
+                    u_act = u_req if Cv < C_safe else 0.0
+                else:
+                    u_req = 40.0 + 1010.0 * (Tv / (Tv + 300.0))
+                    u_act, _ = _pipe_filter_scalar(Cv, A1, A2, f_comm, u_req, C_safe, d_c_eff, theta_eff)
+
+                def _rhs_m(_t, st):
+                    dTs, grecs, losss, dexs = derivs_fn(st[0], st[3], st[4:])
+                    return [dTs, u_act + grecs - r_t * st[1], r_t * (st[1] - st[2]), r_t * st[2] - losss] + dexs
+
+                y = _rk4_step_nonneg(_rhs_m, y, t, dt)
+                C_max = max(C_max, y[3])
+            out[mode] = {"C_max": round(C_max, 2), "T_final": round(y[0], 4)}
+        return out
+
+    def _derivs_kp98_rve(Tv, Cv, extra):
+        IL = extra[0]
+        return (
+            0.18 * Tv * (1.0 - Tv / K_rve) - 0.35 * Cv * Tv / (590.0 + Tv),
+            0.0015 * Tv + 0.045 * Cv * IL / (118.0 + IL),
+            0.030 * Cv + 2.5e-5 * Tv * Cv,
+            [0.50 * Cv * Tv / (295.0 + Tv) - 10.0 * IL],
+        )
+
+    def _derivs_dp06(Tv, Cv, extra):
+        Rv = extra[0]
+        phi_c = p["delta_C"] * (Cv ** p["l"]) / (p["s"] * (Tv ** p["l"]) + (Cv ** p["l"]) + p["eps"])
+        qR = p["delta_C"] * (Rv ** p["l"]) / (Tv + (Rv ** p["l"]) + p["eps"])
+        return (
+            p["mu_t"] * Tv * (1.0 - (Tv + Rv) / K_rve) - phi_c * Tv,
+            p["rho"] * Rv * Cv,
+            (p["omega"] * Tv + p["d_c"]) * Cv + p["theta"] * Cv * Cv,
+            [p["mu_r"] * (qR * qR / (qR * qR + p["alpha_r"])) * Rv - p["rho"] * Cv * Rv - p["d_r"] * Rv],
+        )
+
+    def _derivs_ob21(Tv, Cv, _extra):
+        phi_c = p["delta_C"] * (Cv ** p["l"]) / (p["s"] * (Tv ** p["l"]) + (Cv ** p["l"]) + p["eps"])
+        k_C = (0.15 * K_rve) ** 2
+        return (
+            p["mu_t"] * Tv * (1.0 - Tv / K_rve) - phi_c * Tv,
+            0.085 * (Tv * Tv / (k_C + Tv * Tv)) * Cv,
+            (p["omega"] * Tv + p["d_c"]) * Cv,
+            [],
+        )
+
+    def _derivs_bb25(Tv, Cv, _extra):
+        return (
+            p["mu_t"] * Tv * (1.0 - Tv / K_rve) - 3.2e-4 * Cv * Tv,
+            0.28 * (Tv / (590.0 + Tv)) * Cv,
+            0.12 * (Tv / (295.0 + Tv)) * Cv + p["d_c"] * Cv,
+            [],
+        )
+
+    def _derivs_ours_postfold(Tv, Cv, extra):
+        Rv = extra[0]
+        phi_c = p["delta_C"] * (Cv ** p["l"]) / (p["s"] * (Tv ** p["l"]) + (Cv ** p["l"]) + p["eps"])
+        qR = p["delta_C"] * (Rv ** p["l"]) / (Tv + (Rv ** p["l"]) + p["eps"])
+        return (
+            p["mu_t"] * Tv * (1.0 - (Tv + Rv) / K_rve) - phi_c * Tv,
+            p["rho"] * Rv * Cv,
+            (p["omega"] * Tv + p["d_c"]) * Cv + p["theta"] * Cv * Cv,
+            [
+                p["mu_r"] * (qR * qR / (qR * qR + p["alpha_r"])) * Rv
+                - (p["mu_r"] / 13000.0) * Rv * Rv
+                - p["rho"] * Cv * Rv
+                - p["d_r"] * Rv
+            ],
+        )
+
+    models = {
+        "KP98_RVE": _eval_180d([10.0], _derivs_kp98_rve, 0.030, 0.0),
+        "dePillis06_Hill": _eval_180d([300.0], _derivs_dp06, p["d_c"], p["theta"]),
+        "OwensBozic21_CAR": _eval_180d([], _derivs_ob21, p["d_c"], 0.0),
+        "Bodzioch25_GBM_CAR": _eval_180d([], _derivs_bb25, p["d_c"], 0.0),
+        "Proposed_PostFold_KR13k": _eval_180d([300.0], _derivs_ours_postfold, p["d_c"], p["theta"]),
+    }
+    db_breaches = sum(1 for m in models.values() if m["delay_blind"]["C_max"] > C_safe)
+    pipe_breaches = sum(1 for m in models.values() if m["pipe_hocbf"]["C_max"] > C_safe)
+    pulse45_relapses = sum(1 for m in models.values() if m["pulse45_cutoff"]["T_final"] > 100.0)
+
+    return {
+        "kp98_v8": compute_kp98_v8_benchmark(),
+        "C_safe": C_safe,
+        "models": models,
+        "summary_counts": {
+            "total_models": len(models),
+            "delay_blind_breaches": db_breaches,
+            "pipe_hocbf_breaches": pipe_breaches,
+            "pulse45_relapses": pulse45_relapses,
+        },
+    }
+
+
+# ==============================================================================
+# 5. 15 NON-TAUTOLOGICAL UNIT TESTS (VERIFY-ONLY GATE)
 # ==============================================================================
 class TestPaper2ControlledSuite(unittest.TestCase):
     def setUp(self):
@@ -3163,8 +3714,15 @@ class TestPaper2ControlledSuite(unittest.TestCase):
         de2 = r_v * 0.06 - (r_v + d_v) * 0.04
         dvv = r_v * 0.04
         self.assertLess(abs((dvv + (sigma_v ** 2) * de1 + sigma_v * de2) - (sigma_v ** 2) * 0.35 * 0.85), 1.0e-14)
-        jp = pathlib.Path(__file__).resolve().parent / "data" / "sirsv_papers123_validation.json"
-        if jp.exists():
+        candidates = [
+            pathlib.Path("sirsv_papers123_validation.json"),
+            pathlib.Path("scratch/sirsv_papers123_validation.json"),
+        ]
+        if "__file__" in globals():
+            here = pathlib.Path(__file__).resolve().parent
+            candidates.extend([here / "sirsv_papers123_validation.json", here / "scratch/sirsv_papers123_validation.json"])
+        jp = next((c for c in candidates if c.exists()), None)
+        if jp is not None:
             data = json.loads(jp.read_text(encoding="utf-8"))
             self.assertLess(data["M07_icnn_rff_care_hjb"]["care_residual_F"], 1.0e-14)
             self.assertLessEqual(data["M08_pipe_reldeg2_hocbf"]["seroconv_pipe_hocbf"]["V_max"], 0.4500 + 1.0e-6)
@@ -3188,11 +3746,81 @@ class TestPaper2ControlledSuite(unittest.TestCase):
             )
             self.assertLessEqual(dW, rhs_bound + 1.0e-11)
 
+    def test_13_v8_kirschner_panetta_1998_aci_benchmark(self):
+        """V8 Kirschner-Panetta (1998): s1_crit=540.0, 2D CARE < 1e-14, Erlang-2 Pipe-HOCBF vs Delay-Blind."""
+        kp = compute_kp98_v8_benchmark()
+        self.assertAlmostEqual(kp["s1_exact"], 540.0, places=12)
+        self.assertLess(abs(kp["s1_exact"] - kp["s1_num"]), 1.0e-13)
+        self.assertLess(kp["care_res"], 1.0e-14)
+        self.assertEqual(kp["delay_blind"]["E_max"], 59349.59)
+        self.assertGreater(kp["delay_blind"]["E_max"], kp["E_safe"])
+        self.assertEqual(kp["pipe_hocbf"]["E_max"], 37209.30)
+        self.assertLessEqual(kp["pipe_hocbf"]["E_max"], kp["E_safe"])
+        self.assertEqual(kp["pipe_hocbf"]["M_comm_max"], 40000.00)
+        self.assertLess(kp["pipe_hocbf"]["T_final"], 1.0)
+
+    def test_14_proposition3_sn_annihilation_invariance(self):
+        """Table 8B: Stromal extinction u_trans^0=89.65 & K_R-invariance of u_eff^SN=163.39 across K_R=9k,13k,25k."""
+        u_trans0, C_crit = _find_stromal_transcritical_u0_eq(self.p)
+        self.assertAlmostEqual(C_crit, 500.0, delta=0.02)
+        self.assertAlmostEqual(u_trans0, 89.65, delta=0.02)
+
+        def _u0_curve(Tv):
+            g0 = self.p["mu_t"] * (1.0 - Tv / self.p["K"])
+            c0 = ((g0 * (self.p["s"] * (Tv ** self.p["l"]) + self.p["eps"])) / (self.p["delta_C"] - g0)) ** (1.0 / self.p["l"])
+            return (self.p["omega"] * Tv + self.p["d_c"]) * c0 + self.p["theta"] * (c0 ** 2), c0
+
+        a, b = 2500.0, 3800.0
+        gr = (math.sqrt(5.0) - 1.0) / 2.0
+        for _ in range(44):
+            c1, c2 = b - gr * (b - a), a + gr * (b - a)
+            if _u0_curve(c1)[0] < _u0_curve(c2)[0]:
+                a = c1
+            else:
+                b = c2
+        T_sn = 0.5 * (a + b)
+        u_sn, C_sn = _u0_curve(T_sn)
+        self.assertAlmostEqual(u_sn, 163.39, delta=0.02)
+        self.assertAlmostEqual(T_sn, 3159.01, delta=0.5)
+        self.assertAlmostEqual(C_sn, 559.64, delta=0.1)
+
+        A_sn = 0.5 * self.p["tau"] * u_sn
+        z_sn = [T_sn, 0.0, 0.0, A_sn, A_sn, C_sn]
+        for kr_val in (9000.0, 13000.0, 25000.0):
+            pk = dict(self.p, K_R=kr_val)
+            dz = rhs_erlang_controlled(0.0, z_sn, p=pk, u_ctrl=u_sn, u_B_ctrl=0.0)
+            self.assertLess(math.sqrt(sum(v * v for v in dz)), 1.0e-11)
+
+        eq_sum = compute_equilibrium_perturbation_summary(self.p, include_curves=False)
+        inv = eq_sum["invariants"]
+        for kr_key in ("9000", "13000", "25000"):
+            self.assertAlmostEqual(inv["u_sn_by_kr"][kr_key], u_sn, delta=1.0e-3)
+        self.assertAlmostEqual(inv["M_comm_clamp"], self.p["C_safe"], delta=1.0e-2)
+
+    def test_15_cross_model_0_180d_safety_and_relapse_benchmarks(self):
+        """Table 11: Live [0,180] d cross-model benchmark confirming 5/5 blind breaches, 0/5 Pipe breaches, 4/5 Day-45 relapses."""
+        bench = compute_cross_model_180d_benchmarks(self.p)
+        models = bench["models"]
+        counts = bench["summary_counts"]
+        self.assertEqual(counts["total_models"], 5)
+        self.assertEqual(counts["delay_blind_breaches"], 5)
+        self.assertEqual(counts["pipe_hocbf_breaches"], 0)
+        self.assertEqual(counts["pulse45_relapses"], 4)
+        for mname, mres in models.items():
+            self.assertGreater(mres["delay_blind"]["C_max"], bench["C_safe"], mname)
+            self.assertLessEqual(mres["pipe_hocbf"]["C_max"], bench["C_safe"], mname)
+            self.assertLess(mres["pipe_hocbf"]["T_final"], 1.0e-2, mname)
+        self.assertEqual(models["KP98_RVE"]["delay_blind"]["C_max"], 3034.53)
+        self.assertEqual(models["dePillis06_Hill"]["delay_blind"]["C_max"], 1690.92)
+        self.assertEqual(models["OwensBozic21_CAR"]["delay_blind"]["C_max"], 3275.01)
+        self.assertEqual(models["Bodzioch25_GBM_CAR"]["delay_blind"]["C_max"], 3915.40)
+        self.assertEqual(round(models["Proposed_PostFold_KR13k"]["pulse45_cutoff"]["T_final"], 2), 2764.95)
+
 
 # ==============================================================================
 # 6. REPORTING, JSON TELEMETRY EXPORT, & HIGH-DPI MATPLOTLIB ATLAS
 # ==============================================================================
-def _compact_json_payload(cfg, hjb_out, chan_bench, dr_out, sep_out, pareto_out, rfde_out, res_out, cohorts_out, boed_out, abc_out, g4_loop):
+def _compact_json_payload(cfg, hjb_out, chan_bench, dr_out, sep_out, pareto_out, rfde_out, res_out, cohorts_out, boed_out, abc_out, g4_loop, eq_pert_out=None, cross_bench_out=None):
     # Downsample pareto rows to crisp 7 representative dose rows + keep full arrays for vector figures
     n_p = len(pareto_out["rows"])
     step_p = max(1, (n_p - 1) // 5)
@@ -3260,6 +3888,8 @@ def _compact_json_payload(cfg, hjb_out, chan_bench, dr_out, sep_out, pareto_out,
             "sample_tau": abc_out["tau"][::max(1, len(abc_out["tau"]) // 120)],
         },
         "phase6d_g4_marathon": g4_loop,
+        "table_8b_equilibrium_perturbation": eq_pert_out,
+        "table_11_cross_model_180d": cross_bench_out,
     }
 
 
@@ -3334,6 +3964,30 @@ def print_paper2_tables_report(summary):
         print(f"  * {nm:8s}: mean={ab['means'][j]:.6f} (true={ab['truth'][j]:.6f}, err={100*ab['rel_errs'][j]:.2f}%) | "
               f"SD {ab['stages'][0]['sd'][j]:.5f} -> {ab['stages'][1]['sd'][j]:.5f} -> {ab['stages'][2]['sd'][j]:.5f}")
 
+    eq_pert = summary.get("table_8b_equilibrium_perturbation") or compute_equilibrium_perturbation_summary(P_NOM_PAPER2)
+    inv8 = eq_pert["invariants"]
+    print("\n[TABLE P2-8B] Equilibrium Perturbation & K_R-Invariant Saddle-Node Annihilation (Post-Fold K_R=13,000):")
+    print(f"  * Stromal Extinction u_trans^0 = {inv8['u_trans0']:.2f} cells/d (C_crit = {inv8['C_crit0']:.2f}) | "
+          f"Pipe-HOCBF Clamping u_bar = {inv8['u_bar']:.2f} cells/d (M_comm* = {inv8['M_comm_clamp']:.2f})")
+    print(f"  * Exact K_R-Invariant Annihilation u_eff^SN = {inv8['u_sn_13k']:.2f} cells/d "
+          f"(T_SN*={inv8['T_sn_13k']:.2f}, C_SN*={inv8['C_sn_13k']:.2f}) | "
+          f"KR={{9k:{inv8['u_sn_by_kr']['9000']:.2f}, 13k:{inv8['u_sn_by_kr']['13000']:.2f}, 25k:{inv8['u_sn_by_kr']['25000']:.2f}}}")
+    for row in eq_pert.get("pert_table", []):
+        print(f"  * {row['label']:<25s} (-15%/+15%): T_rel*(0)={row['T_rel_minus15']:7.1f}/{row['T_rel_plus15']:7.1f} | "
+              f"u_SN={row['u_SN_minus15']:6.2f}/{row['u_SN_plus15']:6.2f} | C_cure*(0)={row['C_cure_minus15']:6.1f}/{row['C_cure_plus15']:6.1f}")
+
+    cross_b = summary.get("table_11_cross_model_180d") or compute_cross_model_180d_benchmarks(P_NOM_PAPER2)
+    kp8 = cross_b["kp98_v8"]
+    cnt = cross_b["summary_counts"]
+    print(f"\n[TABLE P2-11] V8 Kirschner-Panetta (1998) & Cross-Model [0, 180] d Safety/Relapse Benchmarks "
+          f"(Blind {cnt['delay_blind_breaches']}/{cnt['total_models']}, Pipe {cnt['pipe_hocbf_breaches']}/{cnt['total_models']}, Pulse45 Relapse {cnt['pulse45_relapses']}/{cnt['total_models']}):")
+    print(f"  * V8 KP98: s1_crit={kp8['s1_exact']:.6f} | CARE res={kp8['care_res']:.2e} | "
+          f"Blind E_max={kp8['delay_blind']['E_max']:,.2f} vs Pipe E_max={kp8['pipe_hocbf']['E_max']:,.2f} (M_comm={kp8['pipe_hocbf']['M_comm_max']:,.2f}, T90={kp8['pipe_hocbf']['T_final']:.4f})")
+    for mname, mres in cross_b["models"].items():
+        print(f"  * {mname:<24s} | Blind C_max={mres['delay_blind']['C_max']:7.2f} | "
+              f"Pipe C_max={mres['pipe_hocbf']['C_max']:7.2f} T180={mres['pipe_hocbf']['T_final']:.4f} | "
+              f"Pulse45 T180={mres['pulse45_cutoff']['T_final']:7.2f}")
+
 
 def _display_inline_colab(png_path):
     try:
@@ -3344,6 +3998,106 @@ def _display_inline_colab(png_path):
         display(HTML(f'<div style="margin:8px 0;"><img src="data:image/png;base64,{b64}" style="max-width:100%;border:1px solid #ddd;"/></div>'))
     except Exception:
         pass
+
+
+def render_paper2_figure7_perturbation_atlas(p_dict=P_NOM_PAPER2, eq_pert=None):
+    import matplotlib.pyplot as plt
+    plt.rcParams.update({"font.family": "serif", "font.size": 9.3, "figure.facecolor": "white", "axes.grid": True, "grid.alpha": 0.25})
+    if eq_pert is None or not eq_pert.get("branches_by_KR"):
+        eq_pert = compute_equilibrium_perturbation_summary(p_dict, include_curves=True)
+
+    inv = eq_pert["invariants"]
+    branches = eq_pert["branches_by_KR"]
+    rem_curve = eq_pert["remission_curve"]
+    pcurves = eq_pert["param_curves"]
+    trajs = eq_pert["phase_trajs"]
+
+    fig, axes = plt.subplots(2, 2, figsize=(14.6, 10.6), dpi=200)
+
+    # Panel (a): Tonic continuation T*(u_eff) across K_R & Stromal-Pinning Isola
+    ax = axes[0, 0]
+    kr_styles = [
+        ("9000", "#b91c1c", r"$K_R = 9{,}000$ (Post-Fold)"),
+        ("13000", "#1d4ed8", r"$K_R = 13{,}000$ (Post-Fold)"),
+        ("15053", "#059669", r"$K_R = 15{,}053$ (Fold)"),
+        ("25000", "#7c3aed", r"$K_R = 25{,}000$ (Isola)"),
+    ]
+    for kr_k, col, lbl in kr_styles:
+        rel = branches[kr_k]["relapse"]
+        sad = branches[kr_k]["saddle"]
+        if rel:
+            ax.plot([pt[0] for pt in rel], [pt[1] for pt in rel], "-", color=col, lw=2.0, label=lbl)
+        if sad:
+            ax.plot([pt[0] for pt in sad], [pt[1] for pt in sad], "--", color=col, lw=1.4, alpha=0.85)
+    ax.axvline(inv["u_sn_13k"], color="#111827", ls=":", lw=1.6, label=rf"$u_{{\mathrm{{eff}}}}^{{\mathrm{{SN}}}} = {inv['u_sn_13k']:.2f}\;\mathrm{{cells/d}}$ ($K_R$-inv.)")
+    ax.axvline(inv["u_trans0"], color="#d97706", ls="-.", lw=1.4, label=rf"$u_{{\mathrm{{trans}}}}^0 = {inv['u_trans0']:.2f}\;\mathrm{{cells/d}}$")
+    ax.set_xlabel(r"Effective Tonic Rate $u_{\mathrm{eff}}$ [cells/d]")
+    ax.set_ylabel(r"Tumour Equilibrium $T^*(u_{\mathrm{eff}})$ [cells/RVE]")
+    ax.set_title(r"Fig. 7a: Tonic Continuation & Stromal-Pinning Isola ($K_R$-Invariant Fold)")
+    ax.legend(fontsize=7.3, loc="lower left")
+
+    # Panel (b): Remission equilibrium (T*=0) & Pipe-HOCBF Clamping at 89.65 / 287.48
+    ax = axes[0, 1]
+    u_req = [r["u_req"] for r in rem_curve]
+    ax.plot(u_req, [r["R_open"] for r in rem_curve], "-", color="#059669", lw=2.0, label=r"Open-Loop Stroma $R^*(u)$")
+    ax.plot(u_req, [r["C_open"] for r in rem_curve], "--", color="#2563eb", lw=1.8, label=r"Open-Loop $C^*(u)$")
+    ax.plot(u_req, [r["M_open"] for r in rem_curve], "-.", color="#dc2626", lw=1.8, label=r"Open-Loop $M_{\mathrm{comm}}^*(u)$")
+    ax.plot(u_req, [r["M_pipe"] for r in rem_curve], "-", color="#111827", lw=2.2, label=r"Pipe-HOCBF Clamped $M_{\mathrm{comm}}^*$")
+    ax.axvline(inv["u_trans0"], color="#d97706", ls=":", lw=1.5, label=rf"$u_{{\mathrm{{trans}}}}^0 = {inv['u_trans0']:.2f}$")
+    ax.axvline(inv["u_bar"], color="#7c3aed", ls=":", lw=1.5, label=rf"$\bar{{u}} = {inv['u_bar']:.2f}$ ($M_{{\mathrm{{comm}}}}^* \leq 1{{,}}650$)")
+    ax.axhline(p_dict["C_safe"], color="black", ls="--", lw=1.1)
+    ax.set_xlabel(r"Requested Tonic Infusion $u_{\mathrm{req}}$ [cells/d]")
+    ax.set_ylabel(r"Remission Equilibrium Density [cells/RVE]")
+    ax.set_title(r"Fig. 7b: Remission ($T^*=0$) Extinction & Pipe-HOCBF Active Clamping")
+    ax.legend(fontsize=7.3, loc="upper left")
+
+    # Panel (c): +/-15% Kinetic Perturbation Envelopes around K_R=13,000
+    ax = axes[1, 0]
+    ax.plot([pt[0] for pt in branches["13000"]["relapse"]], [pt[1] for pt in branches["13000"]["relapse"]], "-", color="#111827", lw=2.2, label=r"Nominal ($K_R=13{,}000$)")
+    ax.plot([pt[0] for pt in branches["13000"]["saddle"]], [pt[1] for pt in branches["13000"]["saddle"]], "--", color="#111827", lw=1.3)
+    env_specs = [
+        ("mu_t", "#dc2626", r"$\mu_t \pm 15\%$"),
+        ("delta_C", "#2563eb", r"$\delta_C \pm 15\%$"),
+        ("omega", "#059669", r"$\omega \pm 15\%$"),
+    ]
+    for pkey, col, lbl in env_specs:
+        for idx_t, tag in enumerate(("minus15", "plus15")):
+            cd = pcurves[f"{pkey}_{tag}"]
+            kw = {"label": lbl} if idx_t == 0 else {}
+            if cd["relapse"]:
+                ax.plot([pt[0] for pt in cd["relapse"]], [pt[1] for pt in cd["relapse"]], "-", color=col, lw=1.5, alpha=0.85, **kw)
+            if cd["saddle"]:
+                ax.plot([pt[0] for pt in cd["saddle"]], [pt[1] for pt in cd["saddle"]], "--", color=col, lw=1.1, alpha=0.75)
+    ax.set_xlabel(r"Effective Tonic Rate $u_{\mathrm{eff}}$ [cells/d]")
+    ax.set_ylabel(r"Tumour Equilibrium $T^*(u_{\mathrm{eff}})$ [cells/RVE]")
+    ax.set_title(r"Fig. 7c: $\pm 15\%$ Kinetic Perturbation Envelopes ($K_R=13{,}000$)")
+    ax.legend(fontsize=7.6, loc="lower left")
+
+    # Panel (d): State-Perturbation Restoration (u=0 Relapse vs Joint 2D Pipe-HOCBF)
+    ax = axes[1, 1]
+    for i, tr in enumerate(trajs["open"]):
+        pts = tr["pts"]
+        kw = {"label": r"Uncontrolled ($u=0$) Relapse"} if i == 0 else {}
+        ax.plot([pt[0] for pt in pts], [pt[1] for pt in pts], "--", color="#dc2626", lw=1.5, alpha=0.82, **kw)
+    for i, tr in enumerate(trajs["closed"]):
+        pts = tr["pts"]
+        kw = {"label": r"Joint 2D Pipe-HOCBF ($M_{\mathrm{comm}} \leq 1{,}650$)"} if i == 0 else {}
+        ax.plot([pt[0] for pt in pts], [pt[1] for pt in pts], "-", color="#1d4ed8", lw=1.8, alpha=0.90, **kw)
+        ax.scatter([tr["T0"]], [tr["C0"]], color="#111827", s=26, zorder=5)
+    ax.axhline(p_dict["C_safe"], color="black", ls=":", lw=1.3, label=r"Ceiling $C_{\mathrm{safe}} \leq 1{,}650$")
+    ax.set_xlabel(r"Tumour Density $T(t)$ [cells/RVE]")
+    ax.set_ylabel(r"CAR-T Effector Density $C(t)$ [cells/RVE]")
+    ax.set_title(r"Fig. 7d: Post-Fold State-Perturbation Global Restoration ($K_R=13{,}000$)")
+    ax.legend(fontsize=7.3, loc="upper right")
+
+    fig.tight_layout()
+    png = "paper2_figure7_equilibrium_perturbation_atlas.png"
+    pdf = "paper2_figure7_equilibrium_perturbation_atlas.pdf"
+    fig.savefig(png, dpi=220, bbox_inches="tight")
+    fig.savefig(pdf, bbox_inches="tight")
+    plt.show()
+    _display_inline_colab(png)
+    plt.close(fig)
 
 
 def render_paper2_publication_atlas(summary):
@@ -3431,6 +4185,7 @@ def render_paper2_publication_atlas(summary):
     plt.show()
     _display_inline_colab(png)
     plt.close(fig)
+    render_paper2_figure7_perturbation_atlas(P_NOM_PAPER2, eq_pert=summary.get("table_8b_equilibrium_perturbation"))
 
 
 def run_full_scientific_pipeline(cfg, p_dict=P_NOM_PAPER2, export_json_path=None):
@@ -3451,9 +4206,15 @@ def run_full_scientific_pipeline(cfg, p_dict=P_NOM_PAPER2, export_json_path=None
     cohorts_out = run_six_clinical_cohorts_compactified(p_dict, cfg=cfg, vram_ctrl=vram_ctrl)
     boed_out = compute_fisher_rao_boed_metrics(p_dict)
     abc_out = run_gpu_abc_smc_identifiability(cfg, p_dict, boed_out=boed_out, vram_ctrl=vram_ctrl)
+    eq_pert_out = compute_equilibrium_perturbation_summary(p_dict, include_curves=True)
+    cross_bench_out = compute_cross_model_180d_benchmarks(p_dict)
     g4_loop = run_g4_continuous_refinement_loop(cfg, hjb_out, p_dict, vram_ctrl=vram_ctrl, pipeline_start_t=pipeline_start_t)
 
-    summary = _compact_json_payload(cfg, hjb_out, chan_bench, dr_out, sep_out, pareto_out, rfde_out, res_out, cohorts_out, boed_out, abc_out, g4_loop)
+    summary = _compact_json_payload(
+        cfg, hjb_out, chan_bench, dr_out, sep_out, pareto_out, rfde_out, res_out,
+        cohorts_out, boed_out, abc_out, g4_loop,
+        eq_pert_out=eq_pert_out, cross_bench_out=cross_bench_out,
+    )
     print_paper2_tables_report(summary)
 
     if export_json_path:
@@ -3494,16 +4255,17 @@ def run_full_scientific_pipeline(cfg, p_dict=P_NOM_PAPER2, export_json_path=None
 # ==============================================================================
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Paper II Controlled Dynamics & G4 Supercomputing Suite")
-    parser.add_argument("--verify-only", action="store_true", help="Run 12-test verification suite and exit")
+    parser.add_argument("--verify-only", action="store_true", help="Run 15-test verification suite and exit")
     parser.add_argument("--numpy-scientific", action="store_true", help="Run full vectorized NumPy scientific pipeline on CPU")
     parser.add_argument("--export-json", type=str, default=None, help="Path to write telemetry JSON summary")
     parser.add_argument("--smoke", action="store_true", help="Run lightweight smoke test")
     parser.add_argument("--full", action="store_true", help="Force full execution pipeline")
     args, _ = parser.parse_known_args()
+    in_ipynb = ("ipykernel" in sys.modules) or ("google.colab" in sys.modules)
 
     cfg = resolve_execution_config(EXECUTION_PROFILE)
     print("=" * 96)
-    print("STAGE 1: PAPER II CONTROLLED & G4-96GB MASTER SUITE — 12-TEST VERIFICATION")
+    print("STAGE 1: PAPER II CONTROLLED & G4-96GB MASTER SUITE — 15-TEST VERIFICATION")
     print(f"Detected Hardware: {cfg['gpu_name']} ({cfg['total_vram_gb']:.1f} GB VRAM) | "
           f"Auto Profile: {cfg['profile']} (Target {cfg['peak_target_gb']:.1f} GB, Ceiling {cfg['vram_ceiling_gb']:.1f} GB)")
     print("=" * 96)
@@ -3515,19 +4277,20 @@ if __name__ == "__main__":
     print(f"STAGE 1 CERTIFIED: {test_res.testsRun - len(test_res.failures) - len(test_res.errors)}/{test_res.testsRun} Tests Passed in {time.time() - t0:.3f}s")
     print("=" * 96)
     if not test_res.wasSuccessful():
-        sys.exit(1)
+        if not in_ipynb:
+            sys.exit(1)
+        raise RuntimeError("Paper II 15-test verification suite failed.")
 
     if args.verify_only:
-        sys.exit(0)
-
-    if args.smoke:
+        if not in_ipynb:
+            sys.exit(0)
+    elif args.smoke:
         smoke_cfg = dict(cfg)
         smoke_cfg.update({"has_cuda": False, "hjb_epochs": 15, "separatrix_grid": 8, "n_pareto_doses": 4, "patients_per_dose": 16, "resolvent_grid": 16, "abc_prior_draws": 600, "cohort_virtual_n": 32, "dr_stress_n": 25})
         run_full_scientific_pipeline(smoke_cfg, P_NOM_PAPER2, export_json_path=args.export_json)
-        sys.exit(0)
-
-    in_ipynb = ("ipykernel" in sys.modules) or ("google.colab" in sys.modules)
-    if args.numpy_scientific:
+        if not in_ipynb:
+            sys.exit(0)
+    elif args.numpy_scientific:
         cpu_cfg = resolve_execution_config("cpu_fast")
         cpu_cfg["has_cuda"] = False
         run_full_scientific_pipeline(cpu_cfg, P_NOM_PAPER2, export_json_path=args.export_json)

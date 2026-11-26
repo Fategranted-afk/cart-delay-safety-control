@@ -1,0 +1,245 @@
+{
+  "paper1_autonomous_oncology_benchmarks": {
+    "hill_submodel_max_diff": 1.5856760349208798e-13,
+    "dePillis06_uncompactified_tau0": {
+      "t_clear": 263.38,
+      "T_max": 3454.12,
+      "C_max": 569.79,
+      "C_min_early": 375.09,
+      "T_end": 0.0,
+      "C_end": 500.0,
+      "y_end": [
+        0.0,
+        0.0,
+        298.8322,
+        0.0,
+        0.0,
+        499.9978
+      ],
+      "R50_effector_free_uncompactified": 980640634.8,
+      "R50_effector_free_compactified": 23436.8
+    },
+    "Kuznetsov94_bilinear_RVE": {
+      "t_clear": 1.78,
+      "T_max": 3200.0,
+      "C_max": 506.41,
+      "C_min_early": 412.35,
+      "T_end": 0.0,
+      "C_end": 3.86,
+      "y_end": [
+        0.0,
+        3.8614
+      ]
+    },
+    "Kuznetsov94_bilinear_pub_a018": {
+      "t_clear": 1.79,
+      "T_max": 3200.0,
+      "C_max": 506.44,
+      "C_min_early": 412.48,
+      "T_end": 0.0,
+      "C_end": 3.86,
+      "y_end": [
+        0.0,
+        3.8614
+      ]
+    },
+    "OwensBozic21_hill_tau0": {
+      "t_clear": 115.67,
+      "T_max": 3332.53,
+      "C_max": 1808.88,
+      "C_min_early": 500.0,
+      "T_end": 0.0,
+      "C_end": 0.01,
+      "y_end": [
+        0.0,
+        0.006
+      ],
+      "T_sep_C600": 3964.15
+    },
+    "Barros21_CARTmath": {
+      "t_clear": 15.0,
+      "T_max": 3200.0,
+      "C_max": 1645.46,
+      "C_min_early": 498.84,
+      "T_end": 7.0809,
+      "C_end": 246.23,
+      "y_end": [
+        7.0809,
+        246.2328,
+        877.7553
+      ],
+      "CM_end_500d": 877.76,
+      "T_sep_C600": null
+    },
+    "Proposed_Compactified_tau0": {
+      "t_clear": 413.14,
+      "T_max": 3477.21,
+      "C_max": 553.89,
+      "C_min_early": 370.87,
+      "T_end": 0.0,
+      "C_end": 493.69,
+      "y_end": [
+        0.0,
+        0.0,
+        295.6783,
+        0.0,
+        0.0,
+        493.69
+      ],
+      "T_sep_C600_KR13k": 2182.2
+    },
+    "Proposed_Compactified_tau4_k2": {
+      "t_clear": 248.32,
+      "T_max": 3729.92,
+      "C_max": 1058.82,
+      "C_min_early": 251.12,
+      "T_end": 0.0,
+      "C_end": 464.2,
+      "y_end": [
+        0.0,
+        0.0,
+        345.8263,
+        180.6338,
+        169.5868,
+        464.1965
+      ],
+      "T_sep_C600_KR13k": 2457.3
+    }
+  },
+  "paper2_v8_kirschner_panetta_1998": {
+    "s1_crit_exact": 539.9999999999999,
+    "s1_crit_num": 539.9999999999999,
+    "s1_crit_abs_err": 0.0,
+    "care_residual_F": 3.8459253727671276e-16,
+    "E_safe": 40000.0,
+    "delay_blind": {
+      "E_max": 59349.59,
+      "M_comm_max": 68757.79,
+      "T_90": 3.1e-05,
+      "overshoot_E": 19349.59
+    },
+    "pipe_hocbf": {
+      "E_max": 37209.3,
+      "M_comm_max": 40000.0,
+      "T_90": 0.126328,
+      "overshoot_E": 0.0
+    }
+  },
+  "paper2_cross_model_0_180d_benchmarks": {
+    "KP98_RVE": {
+      "delay_blind": {
+        "C_max": 3034.53,
+        "M_comm_max": 3916.68,
+        "T_180": 0.0,
+        "J_bolza": 0.0988,
+        "breach_cells": 1384.53
+      },
+      "pipe_hocbf": {
+        "C_max": 1534.15,
+        "M_comm_max": 1650.06,
+        "T_180": 0.0,
+        "J_bolza": 0.004,
+        "breach_cells": 0.0
+      },
+      "pulse45_cutoff": {
+        "C_max": 1143.38,
+        "M_comm_max": 1566.42,
+        "T_180": 5810.4092,
+        "J_bolza": 2.6067,
+        "breach_cells": 0.0
+      }
+    },
+    "dePillis06_Hill": {
+      "delay_blind": {
+        "C_max": 1690.92,
+        "M_comm_max": 4412.66,
+        "T_180": 0.0,
+        "J_bolza": 0.0078,
+        "breach_cells": 40.92
+      },
+      "pipe_hocbf": {
+        "C_max": 928.43,
+        "M_comm_max": 1650.01,
+        "T_180": 0.0,
+        "J_bolza": 0.0039,
+        "breach_cells": 0.0
+      },
+      "pulse45_cutoff": {
+        "C_max": 1088.91,
+        "M_comm_max": 2327.21,
+        "T_180": 1665.1608,
+        "J_bolza": 0.2463,
+        "breach_cells": 0.0
+      }
+    },
+    "OwensBozic21_CAR": {
+      "delay_blind": {
+        "C_max": 3275.01,
+        "M_comm_max": 4017.25,
+        "T_180": 0.0,
+        "J_bolza": 0.204,
+        "breach_cells": 1625.01
+      },
+      "pipe_hocbf": {
+        "C_max": 1537.2,
+        "M_comm_max": 1650.0,
+        "T_180": 0.0,
+        "J_bolza": 0.0026,
+        "breach_cells": 0.0
+      },
+      "pulse45_cutoff": {
+        "C_max": 1427.21,
+        "M_comm_max": 1622.99,
+        "T_180": 0.0,
+        "J_bolza": 0.0027,
+        "breach_cells": 0.0
+      }
+    },
+    "Bodzioch25_GBM_CAR": {
+      "delay_blind": {
+        "C_max": 3915.4,
+        "M_comm_max": 4496.63,
+        "T_180": 0.0,
+        "J_bolza": 0.2837,
+        "breach_cells": 2265.4
+      },
+      "pipe_hocbf": {
+        "C_max": 1534.82,
+        "M_comm_max": 1650.0,
+        "T_180": 0.0,
+        "J_bolza": 0.0016,
+        "breach_cells": 0.0
+      },
+      "pulse45_cutoff": {
+        "C_max": 1405.68,
+        "M_comm_max": 1607.15,
+        "T_180": 2232.01,
+        "J_bolza": 0.3605,
+        "breach_cells": 0.0
+      }
+    },
+    "Proposed_PostFold_KR13k": {
+      "delay_blind": {
+        "C_max": 1690.56,
+        "M_comm_max": 4408.52,
+        "T_180": 0.0,
+        "J_bolza": 0.0078,
+        "breach_cells": 40.56
+      },
+      "pipe_hocbf": {
+        "C_max": 928.43,
+        "M_comm_max": 1650.01,
+        "T_180": 0.0,
+        "J_bolza": 0.0039,
+        "breach_cells": 0.0
+      },
+      "pulse45_cutoff": {
+        "C_max": 970.9,
+        "M_comm_max": 1999.51,
+        "T_180": 2764.9479,
+        "J_bolza": 0.609,
+        "breach_cells": 0.0
+      }
+    }
+  }
+}

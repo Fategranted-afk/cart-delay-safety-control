@@ -19,14 +19,18 @@ Six numerical operators ($\mathcal{O}_1\text{–}\mathcal{O}_6$) govern the long
 
 | Path | Description |
 | :--- | :--- |
-| `colab_paper2_controlled_gpu_master.py` | Full controlled ODE/SDE/RFDE engine, `12/12` `Stage 1` test suite, `5,184`-trajectory LHS Pareto sweep, $6$ synthetic phenotypic regimes, pseudospectra, BOED, `ABC-SMC`, and GPU-scalable PyTorch marathon mode. |
+| `colab_paper2_controlled_gpu_master.py` | Full controlled ODE/SDE/RFDE engine, `15/15` `Stage 1` test suite (`V1–V8`, `Table 8B`, `Table 11`), `5,184`-trajectory LHS Pareto sweep, $6$ synthetic phenotypic regimes, pseudospectra, BOED, `ABC-SMC`, `Figures 1–7`, and GPU-scalable PyTorch marathon mode. |
+| `colab_literature_oncology_benchmarks_master.py` | Standalone `10/10` head-to-head oncology & CAR-T literature benchmark suite (`Kirschner & Panetta 1998` `V8`, `de Pillis 2006`, `Owens & Bozic 2021`, `León-Triana 2021 / Bodzioch 2025`, `Barros 2021`). |
 | `verify_paper2_controlled_suite.py` | Zero-dependency standalone `unittest` verifier (`5/5` tests across Lyapunov/telescoping, Lie FD parity, `V1–V5` / `SIRSV M07–M10`, Gaussian/Cantelli SOCP duality, and `0–180 d` JSON telemetry). |
 | `colab_sirsv_papers123_master_validation.py` | Standalone `15/15` cross-domain `SIRSV / SIRS / SIR` operator gatekeeper (`M01–M15`). |
+| `paper2_controlled_flagship_manuscript.md` / `.tex` | Synchronized double-anonymous Markdown & Springer LaTeX manuscripts (`paper2_references.bib`). |
 | `data/paper2_telemetry_summary.json` | Verified `0–180 d` benchmark & cohort telemetry snapshot. |
+| `data/literature_oncology_benchmarks.json` | Certified `V8` & `0–180 d` cross-model safety and relapse telemetry archive. |
 | `data/sirsv_papers123_validation.json` | Certified `SIRSV` cross-domain telemetry archive. |
 | `figures/paper2_controlled_6panel_atlas.pdf` | Publication-grade 6-panel vector synthesis (`Figures 1–6`). |
+| `figures/paper2_equilibrium_perturbation_atlas.pdf` | Publication-grade 4-panel equilibrium continuation, stromal-pinning isola & perturbation atlas (`Figure 7`). |
 
-## Canonical Benchmark Verification (`V1–V7`)
+## Canonical Benchmark Verification (`V1–V8`)
 
 - `V1` ($\mathcal{O}_1$): Canonical 2D Continuous Algebraic Riccati Equation ($P_{11} = P_{22} = \sqrt{3}$, residual $4.44 \times 10^{-16} < 10^{-14}$).
 - `V2` ($\mathcal{O}_3$): Unilateral Double Integrator safety filter ($u \ge 0$, $p_{\max} = 9.9968 \le p_{\mathrm{safe}} = 10.0$).
@@ -34,13 +38,15 @@ Six numerical operators ($\mathcal{O}_1\text{–}\mathcal{O}_6$) govern the long
 - `V4` ($\mathcal{O}_2$): Strictly convex `ICNN` 6D spatial Hessian floor under nonzero saddle ridge ($\lambda_{\min} = 0.2508 > 0.12$).
 - `V5` ($\mathcal{O}_3$): Dual Gaussian ($99.0\%$) / Cantelli ($84.40\%$) SOCP boundary feasibility ($\psi_{\mathrm{DR}} \le 0$).
 - `V6` ($\mathcal{O}_6$): $24\mathrm{D}$ variational sensitivity parity against perturbed `RK4` central finite differences ($< 5 \times 10^{-4}$).
-- `V7` ($\mathcal{O}_1\text{–}\mathcal{O}_6$): Delayed `SIRSV` epidemiological cascade (`CARE` $2.55 \times 10^{-15}$, $V_{\max} = 0.4500$, $\mathcal{H}_\infty: 1.7538 \to 0.9164$, `ABC-SMC` $< 1\%$).
+- `V7` ($\mathcal{O}_1\text{–}\mathcal{O}_6$): Delayed `SIRSV` epidemiological cascade (`CARE` $2.55 \times 10^{-15}$, $V_{\max} = 0.4500$, $\mathcal{H}_\infty: 1.7538 \to 1.9164/0.9164$, `ABC-SMC` $< 1\%$).
+- `V8` ($\mathcal{O}_1,\mathcal{O}_3,\mathcal{O}_5$): Published Kirschner & Panetta (1998) 3D adoptive immunotherapy ODE ($s_{1,\mathrm{crit}} = 540.000000\;\mathrm{cells/d}$, `CARE` $3.85 \times 10^{-16}$, delayed `Pipe-HOCBF` $M_{\mathrm{comm},\max} = 40{,}000.00$ vs.\ delay-blind $59{,}349.59$).
 
 ## Quickstart & CLI Modes
 
 ```bash
 # Fast pure-Python / NumPy verification gates
 python3 colab_paper2_controlled_gpu_master.py --verify-only
+python3 colab_literature_oncology_benchmarks_master.py --verify-only
 python3 verify_paper2_controlled_suite.py --verify-only
 python3 colab_sirsv_papers123_master_validation.py --verify-only
 

@@ -14,7 +14,7 @@ rho = 0.019863805706324063, Y0 = (0.99, 0.01, 0.0, 0.0).
 
 Executes cleanly in pure Python 3.12 standard library (optional NumPy/PyTorch
 auto-detection for auxiliary checks) and exports structured verification JSON:
-  data/sirsv_papers123_validation.json
+  scratch/sirsv_papers123_validation.json
 
 Usage:
   python3 colab_sirsv_papers123_master_validation.py --full
@@ -22,6 +22,7 @@ Usage:
 ================================================================================
 """
 
+import base64
 import cmath
 import json
 import math
@@ -43,8 +44,8 @@ try:
 except ImportError:
     HAS_TORCH = False
 
-BRAIN_DIR = pathlib.Path(__file__).resolve().parent
-SCRATCH_DIR = BRAIN_DIR / "data"
+_LOCAL_BRAIN = pathlib.Path("/Users/nickzhu/.gemini/antigravity/brain/46656df6-9b71-485d-a773-de8186251403")
+SCRATCH_DIR = (_LOCAL_BRAIN / "scratch") if (_LOCAL_BRAIN / "scratch").exists() else pathlib.Path(".")
 RESULTS_PATH = SCRATCH_DIR / "sirsv_papers123_validation.json"
 
 P_SIRSV = {
@@ -2081,11 +2082,209 @@ def print_summary(d):
     print(f"Elapsed compute: {d['_meta']['elapsed_s']:.3f}s")
 
 
+def render_sirsv_colab_6panel_atlas(d):
+    import matplotlib.pyplot as plt
+
+    r0, xi, rho = P_SIRSV["R0"], P_SIRSV["xi"], P_SIRSV["rho"]
+    v_crit = d["M02_littles_law_gspt"]["V_crit"]
+    sir_exact_peak = d["M01_simplex_sir_cascade"]["sir_exact_peak"]
+
+    # Panel (a): M01/M02 SIR exact peak & SIRSV Fenichel slow-manifold trajectory
+    traj_sir = integrate_sirsv_rk4(r0, 0.0, 0.0, Y0_SIRSV, t_end=18.0, dt=0.05, stride=2)
+    traj_sirsv = integrate_sirsv_rk4(r0, xi, rho, Y0_SIRSV, t_end=100.0, dt=0.05, stride=10)
+    t_sv = [row[0] for row in traj_sirsv]
+    i_sv = [row[2] for row in traj_sirsv]
+    i_qs = [max(0.0, (xi / (1.0 + xi)) * (v_crit - row[4])) for row in traj_sirsv]
+
+    # Panel (d): M08 delayed seroconversion trajectories (Delay-Blind vs Pipe-HOCBF)
+    def _sim_m8_traj(mode):
+        tau_v, k_v, d_v = 2.0, 2, 0.05
+        r_v = k_v / tau_v
+        sigma_v = r_v / (r_v + d_v)
+        v_cap, alpha_p, u_nom = 0.450, 1.2, 0.35
+        s, iv, rv, e1, e2, v_nat, v_vac = 0.99, 0.01, 0.0, 0.0, 0.0, 0.0, 0.0
+        dt = 0.025
+        ts, v_list, m_list = [0.0], [v_vac], [v_vac]
+        for step in range(int(round(60.0 / dt))):
+            mvac = v_vac + (sigma_v ** 2) * e1 + sigma_v * e2
+            if mode == "pipe_hocbf":
+                u_s = max(0.0, min(u_nom, (alpha_p * (v_cap - mvac)) / max(1e-12, (sigma_v ** 2) * s)))
+            else:
+                u_s = u_nom if v_vac < v_cap else 0.0
+
+            def f_sc(sv, i_v, r_v_st, e1v, e2v, _vn, _vv, us):
+                return (
+                    -r0 * sv * i_v + xi * r_v_st - us * sv,
+                    r0 * sv * i_v - i_v,
+                    i_v - (xi + rho) * r_v_st,
+                    us * sv - (r_v + d_v) * e1v,
+                    r_v * e1v - (r_v + d_v) * e2v,
+                    rho * r_v_st,
+                    r_v * e2v,
+                )
+
+            k1 = f_sc(s, iv, rv, e1, e2, v_nat, v_vac, u_s)
+            m = [a + 0.5 * dt * da for a, da in zip((s, iv, rv, e1, e2, v_nat, v_vac), k1)]
+            mv_m = m[6] + (sigma_v ** 2) * m[3] + sigma_v * m[4]
+            if mode == "pipe_hocbf":
+                um = max(0.0, min(u_nom, (alpha_p * (v_cap - mv_m)) / max(1e-12, (sigma_v ** 2) * m[0])))
+            else:
+                um = u_nom if m[6] < v_cap else 0.0
+            k2 = f_sc(*m, um)
+            s += dt * k2[0]; iv += dt * k2[1]; rv += dt * k2[2]
+            e1 += dt * k2[3]; e2 += dt * k2[4]; v_nat += dt * k2[5]; v_vac += dt * k2[6]
+            if (step + 1) % 8 == 0:
+                ts.append((step + 1) * dt)
+                v_list.append(v_vac)
+                m_list.append(v_vac + (sigma_v ** 2) * e1 + sigma_v * e2)
+        return ts, v_list, m_list
+
+    t_m8, v_blind, _ = _sim_m8_traj("delay_blind")
+    _, v_pipe, m_pipe = _sim_m8_traj("pipe_hocbf")
+
+    plt.rcParams.update({
+        "font.size": 9.5,
+        "axes.titlesize": 10.5,
+        "axes.labelsize": 9.5,
+        "legend.fontsize": 7.6,
+    })
+    fig, axes = plt.subplots(2, 3, figsize=(16.5, 9.6))
+
+    # (a) M01/M02 SIR exact peak & Fenichel slow-manifold trajectory
+    ax = axes[0, 0]
+    ax.plot([r[0] for r in traj_sir], [r[2] for r in traj_sir], color="#7f7f7f", ls="--", lw=1.7, label=r"SIR ($\xi=\rho=0$)")
+    ax.axhline(sir_exact_peak, color="#d62728", ls=":", lw=1.4, label=rf"Exact SIR Peak $= {sir_exact_peak:.4f}$")
+    ax.plot(t_sv, i_sv, color="#1f77b4", lw=2.0, label=r"SIRSV Infected $I(t)$")
+    ax.plot(t_sv[6:], i_qs[6:], color="#2ca02c", ls="-.", lw=1.8, label=r"Fenichel Manifold $I_{\mathrm{qs}}(V)$")
+    ax.set_xlim(0, 100)
+    ax.set_xlabel(r"Dimensionless Time $t$")
+    ax.set_ylabel(r"Infected Fraction $I(t)$")
+    ax.set_title(r"(a) M01/M02: SIR Peak & Fenichel Slow Manifold")
+    ax.grid(alpha=0.25)
+    ax.legend(loc="upper right", framealpha=0.92)
+
+    # (b) M03 Erlang-k waning Hopf locus
+    ax = axes[0, 1]
+    rows_m3 = d["M03_erlang_rfde_hopf"]["rows"]
+    k_pts = [r["k"] for r in rows_m3 if isinstance(r["k"], int) and r["tau_w_minus"] is not None]
+    tau_m = [r["tau_w_minus"] for r in rows_m3 if isinstance(r["k"], int) and r["tau_w_minus"] is not None]
+    tau_rfde = next(r["tau_w_minus"] for r in rows_m3 if r["k"] == "RFDE")
+    r12 = next(r for r in rows_m3 if r["k"] == 12)
+    ax.plot(k_pts, tau_m, "o-", color="#1f77b4", lw=2.0, ms=6, label=r"Lower Hopf $\tau_w^-(k)$ ($k \geq 12$)")
+    ax.plot([12], [r12["tau_w_plus"]], "s", color="#ff7f0e", ms=7, label=rf"$k=12$ Upper Bubble $\tau_w^+={r12['tau_w_plus']:.2f}$")
+    ax.axhline(tau_rfde, color="#d62728", ls="--", lw=1.6, label=rf"RFDE Limit $\tau_w^-(\infty)={tau_rfde:.4f}$")
+    ax.axvspan(0.5, 11.5, color="#98df8a", alpha=0.22, label=r"$k \leq 11$ Globally Stable")
+    ax.set_xlim(0.5, 34.0)
+    ax.set_xlabel(r"Erlang Waning Stages $k$")
+    ax.set_ylabel(r"Critical Waning Delay $\tau_w^*$")
+    ax.set_title(r"(b) M03: Erlang-$k$ Hopf Locus ($\tau_w^- \downarrow 5.4428$)")
+    ax.grid(alpha=0.25)
+    ax.legend(loc="upper right", framealpha=0.92)
+
+    # (c) M05 Cubic Hermite RFDE L_inf convergence
+    ax = axes[0, 2]
+    rows_m5 = d["M05_hermite_rfde_conv"]["convergence_rows"]
+    ks_5 = [r["k"] for r in rows_m5]
+    errs_5 = [r["L_inf_vs_RFDE"] for r in rows_m5]
+    ax.loglog(ks_5, errs_5, "o-", color="#1f77b4", lw=2.0, ms=6, label=r"$\|I_k - I_{\mathrm{RFDE}}\|_\infty$")
+    ref_line = [errs_5[0] * (1.0 / kv) for kv in ks_5]
+    ax.loglog(ks_5, ref_line, "k--", lw=1.3, label=r"$\mathcal{O}(1/k)$ Reference Slope")
+    ax.set_xticks(ks_5)
+    ax.get_xaxis().set_major_formatter(plt.ScalarFormatter())
+    ax.set_xlabel(r"Erlang Cascade Stages $k$")
+    ax.set_ylabel(r"$L_\infty$ Trajectory Error vs Hermite RFDE")
+    ax.set_title(r"(c) M05: Hermite RFDE $L_\infty$ Convergence ($k=1 \dots 32$)")
+    ax.grid(True, which="both", alpha=0.25)
+    ax.legend(loc="lower left", framealpha=0.92)
+
+    # (d) M08 Delayed vaccination Delay-Blind breach vs Pipe-HOCBF
+    ax = axes[1, 0]
+    ax.plot(t_m8, v_blind, color="#d62728", ls="--", lw=2.0, label=rf"Delay-Blind $V_{{\mathrm{{vac}}}}$ (peak ${max(v_blind):.4f}$)")
+    ax.plot(t_m8, m_pipe, color="#ff7f0e", ls=":", lw=1.8, label=rf"Pipe-HOCBF $M_{{\mathrm{{vac}}}}$ ($\leq 0.4500$)")
+    ax.plot(t_m8, v_pipe, color="#1f77b4", lw=2.1, label=rf"Pipe-HOCBF $V_{{\mathrm{{vac}}}}$ (peak ${max(v_pipe):.4f}$)")
+    ax.axhline(0.450, color="black", ls="-.", lw=1.4, label=r"Cap $V_{\mathrm{cap}} = 0.4500$")
+    ax.set_xlim(0, 60)
+    ax.set_xlabel(r"Time $t$")
+    ax.set_ylabel(r"Vaccine-Induced Immunity $V_{\mathrm{vac}}(t)$")
+    ax.set_title(r"(d) M08: Delayed Seroconversion Pipe-HOCBF")
+    ax.grid(alpha=0.25)
+    ax.legend(loc="lower right", framealpha=0.92)
+
+    # (e) M09 Open-loop vs Closed-loop H_inf / Kreiss resolvent comparison
+    ax = axes[1, 1]
+    m9 = d["M09_bbk_pseudospectra"]
+    metrics_9 = ["henrici", "kreiss", "H_inf"]
+    lbls_9 = [r"Henrici $d_F$", r"Kreiss $\mathcal{K}$", r"$\mathcal{H}_\infty$ Peak"]
+    open_9 = [m9["open_loop"][k] for k in metrics_9]
+    cl_9 = [m9["closed_loop"][k] for k in metrics_9]
+    x9 = [0, 1, 2]
+    w9 = 0.35
+    ax.bar([i - 0.5 * w9 for i in x9], open_9, width=w9, color="#d62728", alpha=0.88, label=r"Open-Loop $A_{\mathrm{open}}$")
+    ax.bar([i + 0.5 * w9 for i in x9], cl_9, width=w9, color="#1f77b4", alpha=0.90, label=r"Closed-Loop $A_{\mathrm{cl}}$")
+    for i, (vo, vc) in enumerate(zip(open_9, cl_9)):
+        ax.text(i - 0.5 * w9, vo + 0.04, f"{vo:.2f}", ha="center", va="bottom", fontsize=7.6)
+        ax.text(i + 0.5 * w9, vc + 0.04, f"{vc:.2f}", ha="center", va="bottom", fontsize=7.6)
+    ax.set_xticks(x9)
+    ax.set_xticklabels(lbls_9)
+    ax.set_ylim(0, max(open_9) * 1.18)
+    ax.set_ylabel(r"Transient / Resolvent Metric")
+    ax.set_title(r"(e) M09: BBK Pseudospectra & $\mathcal{H}_\infty$ Compression")
+    ax.grid(axis="y", alpha=0.25)
+    ax.legend(loc="upper left", framealpha=0.92)
+
+    # (f) M10 BOED information gain & ABC-SMC relative errors
+    ax = axes[1, 2]
+    m10 = d["M10_boed_and_abc_smc"]
+    rel_pct = [v * 100.0 for v in m10["abc_rel_errs"]]
+    p_names = [r"$\mathcal{R}_0$", r"$\xi$", r"$\rho$"]
+    cols_10 = ["#1f77b4", "#2ca02c", "#9467bd"]
+    bars = ax.bar(p_names, rel_pct, width=0.45, color=cols_10, alpha=0.90)
+    for b_patch, val in zip(bars, rel_pct):
+        ax.text(b_patch.get_x() + 0.5 * b_patch.get_width(), val + 0.03, f"{val:.2f}%", ha="center", va="bottom", fontsize=8.0)
+    ax.axhline(1.0, color="#d62728", ls="--", lw=1.3, label=r"$1\%$ Relative Error Threshold")
+    ax.set_ylim(0, max(1.25, max(rel_pct) * 1.35))
+    ax.set_ylabel(r"ABC-SMC Posterior Mean Error [%]")
+    ax.set_title(rf"(f) M10: BOED $[2,6,70]$ ({m10['ratio_vs_123']:.0f}$\times$) & ABC-SMC")
+    ax.grid(axis="y", alpha=0.25)
+    ax.legend(loc="upper right", framealpha=0.92)
+
+    fig.tight_layout()
+    png_path = SCRATCH_DIR / "sirsv_papers123_6panel_atlas.png"
+    pdf_path = SCRATCH_DIR / "sirsv_papers123_6panel_atlas.pdf"
+    SCRATCH_DIR.mkdir(parents=True, exist_ok=True)
+    fig.savefig(png_path, dpi=220, bbox_inches="tight")
+    fig.savefig(pdf_path, bbox_inches="tight")
+
+    # Triple-redundant Colab inline rendering
+    plt.show()
+    try:
+        from IPython.display import HTML, Image, display
+        display(Image(filename=str(png_path)))
+        b64 = base64.b64encode(png_path.read_bytes()).decode("ascii")
+        display(HTML(f'<img src="data:image/png;base64,{b64}" style="max-width:100%;"/>'))
+    except Exception:
+        pass
+    plt.close(fig)
+    return png_path, pdf_path
+
+
 if __name__ == "__main__":
+    in_ipynb = ("ipykernel" in sys.modules) or ("google.colab" in sys.modules)
     data = get_validation_data()
-    if "--full" in sys.argv:
-        print_summary(data)
+    print_summary(data)
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromTestCase(TestSIRSVPapers123Validation)
     res = unittest.TextTestRunner(verbosity=2).run(suite)
-    raise SystemExit(0 if res.wasSuccessful() else 1)
+    if (in_ipynb or ("--full" in sys.argv)) and ("--verify-only" not in sys.argv):
+        try:
+            import matplotlib.pyplot as _plt  # noqa: F401
+            png_p, pdf_p = render_sirsv_colab_6panel_atlas(data)
+            print(f"Saved 6-panel SIRSV validation atlas: {png_p} and {pdf_p}")
+        except ImportError:
+            print("[Matplotlib Not Found] Skipping 6-panel figure export.")
+    if not res.wasSuccessful():
+        if in_ipynb:
+            raise RuntimeError("SIRSV validation unit tests failed.")
+        raise SystemExit(1)
+    if not in_ipynb:
+        raise SystemExit(0)
