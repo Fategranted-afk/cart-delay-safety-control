@@ -1035,7 +1035,7 @@ def solve_2d_canonical_care():
 
 
 def solve_5d_care_lqr(p=P_NOM_PAPER2, z_lin=(2200.0, 0.0, 250.0, 200.0, 200.0, 750.0)):
-    """Exact 5D continuous-time CARE on controllable subspace [T, R, A1, A2, C] using Hamiltonian Schur/eig."""
+    """Exact I-reduced 5D continuous-time CARE on [T, R, A1, A2, C] using Hamiltonian eigendecomposition (rank-5 controllable at T_lin > 0; rank-4 stabilizable/detectable at remission T_lin = 0)."""
     if not HAS_NUMPY:
         return None
     J6 = [[0.0] * 6 for _ in range(6)]
