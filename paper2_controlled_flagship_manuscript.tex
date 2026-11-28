@@ -59,7 +59,7 @@
     \usepackage{fancyhdr}%
     \pagestyle{fancy}%
     \fancyhf{}%
-    \fancyhead[L]{\footnotesize\sffamily\textcolor{mutedslate}{Safety-Critical Optimal Control \& Delay-Aware Pipe-HOCBF (0--180 Days)}}%
+    \fancyhead[L]{\footnotesize\sffamily\textcolor{mutedslate}{Optimal Dosing, Safety Bounds \& Identifiability in Delayed CAR T-Cell Therapy}}%
     \fancyhead[R]{\footnotesize\sffamily\textcolor{mutedslate}{Double-Anonymous Review}}%
     \fancyfoot[C]{\footnotesize\sffamily\textcolor{mutedslate}{\thepage}}%
     \renewcommand{\headrulewidth}{0.4pt}%
@@ -122,7 +122,7 @@
 \begin{document}
 
 \ifnum\UsingSNJNL=1
-  \title[Delay-Aware Control and 0--180 d Identifiability]{Safety-Critical Optimal Control, Delay-Aware Barrier Invariance, and Longitudinal Identifiability in Solid-Tumor Cellular Immunotherapy over 0--180 Days}
+  \title[Optimal dosing and identifiability in CAR T-cell therapy]{Optimal dosing, safety bounds and parameter identifiability in delayed CAR T-cell therapy}
   \author{\fnm{Anonymous} \sur{Authors}}
   \affil{\orgdiv{Blinded for Double-Anonymous Peer Review}}
   \abstract{Precursor maturation delays between antigen-receptor infusion and effector recruitment destabilize zero-order safety filters and mask late relapse under acute observation cutoffs. Here we develop a control-theoretic, operator-analytic, and Bayesian experimental-design framework for a dual-channel $(4+k)$-dimensional Erlang-cascade immunotherapy model, its multiplicative stochastic extension, and its $k \to \infty$ retarded functional differential equation (RFDE) limit over $[0, 180]\text{ d}$. Via decreasing cascade Lyapunov weights, we prove global positivity and uniform ultimate boundedness under unilateral infusion, synthesize Pontryagin and $5\mathrm{D}$ stabilizable/detectable Riccati (\textsf{CARE-LQR}) controllers alongside a strongly convex Input-Convex Neural Network (\textsf{ICNN-FBSDE}) value surrogate, and prove global $K_R$-invariant relapse annihilation across $R^* = 0$ and $R^* > 0$ strata above $u_{\mathrm{eff}}^{\mathrm{SN}} = 163.39\text{ cells/d}$ beyond the regularized stromal fold ($u_{\mathrm{fold}}^0 = 89.65\text{ cells/d}$). To prevent pipeline overshoot across illustrative synthetic safety ceilings, we derive a committed-inventory conservation law and quadrature-free Leibniz RFDE identity, construct a two-tier \textsf{Pipe-HOCBF} with strictly positive authority $\gamma_B \ge d_c/\lambda_{\mathrm{dec}} > 0$ and closed-form $2\mathrm{D}$ KKT projection, and establish affine first-order Gaussian ($99.0\%$) and distribution-free Cantelli ($84.40\%$) second-order cone guarantees with explicit Taylor remainder bounds. Across eight analytical benchmarks (\textsf{V1--V8}), $495$ $24\mathrm{D}$ Fisher--Rao longitudinal designs with \textsf{ABC-SMC} inference, $5{,}184$ virtual trajectories, and four published immunotherapy models, \textsf{Pipe-HOCBF} achieves $0.00\%$ ceiling breach across all five delayed models versus $100\%$ delay-blind violation.}
@@ -132,7 +132,7 @@
 \else
   \begin{center}
     {\footnotesize\sffamily\bfseries\textcolor{mutedslate}{DOUBLE-ANONYMOUS PEER REVIEW MANUSCRIPT --- TARGETED TO BULLETIN OF MATHEMATICAL BIOLOGY}}\\[8pt]
-    {\LARGE\sffamily\bfseries\textcolor{inknavy}{Safety-Critical Optimal Control, Delay-Aware Barrier Invariance, and Longitudinal Identifiability in Solid-Tumor Cellular Immunotherapy over 0--180 Days}}\\[8pt]
+    {\LARGE\sffamily\bfseries\textcolor{inknavy}{Optimal dosing, safety bounds and parameter identifiability in delayed CAR T-cell therapy}}\\[8pt]
     {\normalsize\sffamily Anonymous Authors}\\[3pt]
     {\small\itshape\textcolor{mutedslate}{Author affiliations blinded for double-anonymous peer review}}\\[8pt]
     {\color{inknavy}\rule{\textwidth}{0.9pt}}

@@ -1,4 +1,4 @@
-# Safety-Critical Optimal Control, Delay-Aware Barrier Invariance, and Longitudinal Identifiability in Solid-Tumor Cellular Immunotherapy over 0–180 Days
+# Optimal dosing, safety bounds and parameter identifiability in delayed CAR T-cell therapy
 
 **Submission Venue Target:** *Bulletin of Mathematical Biology* (Springer)  
 **Manuscript Review Track:** Double-Anonymous Peer Review *(Author names, affiliations, and repository identifiers blinded per journal guidelines)*  
