@@ -1,6 +1,6 @@
-# Delay-Aware Safety-Critical Optimal Control & Longitudinal Identifiability (`0–180 d`)
+# Optimal dosing, safety bounds and parameter identifiability in delayed CAR T-cell therapy
 
-Code, non-tautological verification suites, `V1–V7` & cross-domain `SIRSV` benchmarks, `0–180 d` longitudinal telemetry, and vector 6-panel figure atlas for dual-channel controlled $(4+k)\mathrm{D}$ Erlang-cascade and discrete-delay RFDE solid-tumor cellular immunotherapy.
+Code, non-tautological verification suites, `V1–V8` & cross-domain `SIRSV` benchmarks, `0–180 d` longitudinal telemetry, and vector 6-panel figure atlas for dual-channel controlled $(4+k)\mathrm{D}$ Erlang-cascade and discrete-delay RFDE solid-tumor cellular immunotherapy.
 
 ## Core Mathematical & Computational Architecture
 
