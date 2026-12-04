@@ -1221,7 +1221,7 @@ def _build_dc_icnn_class():
         Strict Spatial Convexity Guaranteed Everywhere:
           V(z, t) = phi_ICNN(u_z, gamma(t)) + c_lin^T u_z + 0.5*lam_floor*||u_z||^2
                     - eta_sad * softplus(0.25 - 4 * ||u_z - u_sad||^2),
-        with lam_floor = 0.20, eta_sad = 0.010 => inf_z lambda_min(Hess_z V) >= 0.20 - 0.08 = 0.12 > 0!
+        with lam_floor = 0.20, eta_sad = 0.010 => inf_z lambda_min(Hess_z V) >= 0.20 - 16*exp(-5/4)*0.010 = 0.1542 > 0.12 > 0!
         Control follows exact Eq. (2.6) Pontryagin minimization (zero heuristic blends).
         """
         def __init__(self, state_dim=6, K_ref=5900.0, T_ref=180.0, hidden_dim=128, lam_floor=0.20, dc_ridge_scale=0.010):
